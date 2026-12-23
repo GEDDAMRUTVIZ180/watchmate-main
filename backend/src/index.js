@@ -87,6 +87,16 @@ io.on('connection', (socket) => {
     socket.to(roomID).emit('chat-message', payload);
   });
 
+  // Sync mic/camera mute state so the remote peer sees muted/camera-off badges
+  socket.on('media-state', (state, roomID) => {
+    socket.to(roomID).emit('media-state', state);
+  });
+
+  // Relay quick emoji reactions during the call
+  socket.on('reaction', (emoji, roomID) => {
+    socket.to(roomID).emit('reaction', emoji);
+  });
+
   // Notify all rooms the user was part of when they disconnect
   socket.on('disconnect', () => {
     console.log('Socket disconnected - ' + socket.id);
