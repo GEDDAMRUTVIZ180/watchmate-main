@@ -111,7 +111,7 @@ export default function RoomPage() {
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
 
-  // ICE (STUN) configuration for NAT traversal
+  // ICE (STUN + TURN) configuration for NAT traversal across different networks
   const config = useMemo(() => {
     const iceServers = [
       {
@@ -120,7 +120,23 @@ export default function RoomPage() {
           'stun:stun1.l.google.com:19302',
           'stun:stun2.l.google.com:19302',
           'stun:stun.cloudflare.com:3478',
+          'stun:openrelay.metered.ca:80',
         ],
+      },
+      {
+        urls: 'turn:openrelay.metered.ca:80',
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
+      },
+      {
+        urls: 'turn:openrelay.metered.ca:443',
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
+      },
+      {
+        urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
       },
     ];
 
@@ -346,12 +362,12 @@ export default function RoomPage() {
       setConnectionState('connecting');
 
       const pc = createPeer();
+      pcRef.current = pc;
       await getUserMedia();
       addTracksToPC(pc);
 
       socket.emit('id2Content', Array.from(id2ContentRef.current), id);
       socket.emit('ready', id);
-      pcRef.current = pc;
     });
 
     // Room already has 2 participants
@@ -364,11 +380,11 @@ export default function RoomPage() {
     socket.on('ready', async () => {
       setConnectionState('connecting');
       const pc = createPeer();
+      pcRef.current = pc;
       await getUserMedia();
       addTracksToPC(pc);
 
       socket.emit('id2Content', Array.from(id2ContentRef.current), id);
-      pcRef.current = pc;
     });
 
     // Sync stream ID -> content type ('webcam' | 'screen') from the remote peer
