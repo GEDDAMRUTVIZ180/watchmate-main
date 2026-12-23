@@ -24,7 +24,10 @@ import {
 import { toast } from 'sonner';
 
 const SIGNALING_SERVER_URL =
-  import.meta.env.VITE_SIGNALING_URL || 'http://localhost:8080';
+  import.meta.env.VITE_SIGNALING_URL ||
+  (import.meta.env.PROD
+    ? 'https://watchmate-main.onrender.com'
+    : 'http://localhost:8080');
 
 /**
  * Format elapsed seconds into MM:SS for the call duration timer.
@@ -74,6 +77,7 @@ export default function RoomPage() {
 
   // Local MediaStream and stream-ID -> content type ('webcam' | 'screen') map
   const localStreamRef = useRef(null);
+  const localStreamPromiseRef = useRef(null);
   const screenStreamRef = useRef(null);
   const screenSendersRef = useRef([]);
   const id2ContentRef = useRef(new Map());
@@ -206,18 +210,36 @@ export default function RoomPage() {
 
   // Request webcam and microphone access and attach to the local preview
   const getUserMedia = useCallback(async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: true,
-        audio: true,
-      });
-      id2ContentRef.current.set(stream.id, 'webcam');
-
-      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
-      localStreamRef.current = stream;
-    } catch (error) {
-      handleGetUserMediaError(error);
+    if (localStreamRef.current) {
+      return localStreamRef.current;
     }
+    if (localStreamPromiseRef.current) {
+      return localStreamPromiseRef.current;
+    }
+
+    localStreamPromiseRef.current = (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: true,
+        });
+        id2ContentRef.current.set(stream.id, 'webcam');
+        localStreamRef.current = stream;
+
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = stream;
+          localVideoRef.current.play().catch(() => {});
+        }
+        return stream;
+      } catch (error) {
+        handleGetUserMediaError(error);
+        return null;
+      } finally {
+        localStreamPromiseRef.current = null;
+      }
+    })();
+
+    return localStreamPromiseRef.current;
   }, []);
 
   // Handle incoming SDP descriptions and ICE candidates using Perfect Negotiation
@@ -269,6 +291,9 @@ export default function RoomPage() {
 
   // Connect to the Socket.IO signaling server and manage room lifecycle
   useEffect(() => {
+    // Turn on local camera/mic immediately on entering the room
+    getUserMedia();
+
     const socket = io(SIGNALING_SERVER_URL);
     socket.emit('room-join', id);
 
@@ -299,9 +324,10 @@ export default function RoomPage() {
     });
 
     // First participant receives 'ready' once the second participant joins
-    socket.on('ready', () => {
+    socket.on('ready', async () => {
       setConnectionState('connecting');
       const pc = createPeer();
+      await getUserMedia();
       addTracksToPC(pc);
 
       socket.emit('id2Content', Array.from(id2ContentRef.current), id);
@@ -376,15 +402,23 @@ export default function RoomPage() {
     });
   }, []);
 
-  const toggleMic = useCallback(() => {
+  const toggleMic = useCallback(async () => {
+    if (!localStreamRef.current) {
+      await getUserMedia();
+      return;
+    }
     toggleMediaStream('audio', mic);
     setMic((prev) => !prev);
-  }, [toggleMediaStream, mic]);
+  }, [toggleMediaStream, mic, getUserMedia]);
 
-  const toggleCam = useCallback(() => {
+  const toggleCam = useCallback(async () => {
+    if (!localStreamRef.current) {
+      await getUserMedia();
+      return;
+    }
     toggleMediaStream('video', camera);
     setCamera((prev) => !prev);
-  }, [toggleMediaStream, camera]);
+  }, [toggleMediaStream, camera, getUserMedia]);
 
   // Stop screen sharing and notify the remote peer
   const stopScreenShare = useCallback(() => {

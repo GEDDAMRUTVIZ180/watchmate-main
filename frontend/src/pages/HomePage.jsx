@@ -15,7 +15,10 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 
 const SIGNALING_SERVER_URL =
-  import.meta.env.VITE_SIGNALING_URL || 'http://localhost:8080';
+  import.meta.env.VITE_SIGNALING_URL ||
+  (import.meta.env.PROD
+    ? 'https://watchmate-main.onrender.com'
+    : 'http://localhost:8080');
 
 export default function HomePage() {
   const navigate = useNavigate();

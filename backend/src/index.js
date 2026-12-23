@@ -16,6 +16,15 @@ const port = process.env.PORT || 8080;
 
 app.use(express.json());
 
+// Root endpoint so visiting the deployed backend URL shows server status
+app.get('/', (req, res) => {
+  res.status(200).json({
+    status: 'OK',
+    message: 'WatchMate Signaling Server is running',
+    health: '/health',
+  });
+});
+
 // Health check endpoint to verify the signaling server is running
 app.get('/health', (req, res) => {
   res.status(200).json({
