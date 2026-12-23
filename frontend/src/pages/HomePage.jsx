@@ -12,13 +12,8 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { SIGNALING_SERVER_URL } from '@/lib/config';
 import { toast } from 'sonner';
-
-const SIGNALING_SERVER_URL =
-  import.meta.env.VITE_SIGNALING_URL ||
-  (import.meta.env.PROD
-    ? 'https://watchmate-main.onrender.com'
-    : 'http://localhost:8080');
 
 export default function HomePage() {
   const navigate = useNavigate();
