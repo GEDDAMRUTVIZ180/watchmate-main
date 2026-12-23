@@ -1,0 +1,63 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 142 35% 97%;
+    --foreground: 156 35% 13%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 156 35% 13%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 156 35% 13%;
+
+    --primary: 154 62% 28%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 142 30% 92%;
+    --secondary-foreground: 156 35% 16%;
+
+    --muted: 142 22% 93%;
+    --muted-foreground: 156 14% 40%;
+
+    --accent: 142 30% 91%;
+    --accent-foreground: 156 35% 16%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 145 24% 84%;
+    --input: 145 24% 84%;
+    --ring: 154 62% 32%;
+
+    --radius: 0.75rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+  }
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: 'Fraunces', Georgia, serif;
+  }
+}
+
+.bg-watchmate-split {
+  background: linear-gradient(
+    169deg,
+    #334a7d 0%,
+    #334a7d 47%,
+    #6d81b2 47.08%,
+    #6d81b2 100%
+  );
+}
