@@ -85,6 +85,8 @@ export default function RoomPage() {
   // WebRTC & Socket.IO refs
   const pcRef = useRef(null);
   const socketRef = useRef(null);
+  const pendingCandidatesRef = useRef([]);
+  const remoteStreamsRef = useRef(new Map());
 
   // Perfect Negotiation state refs
   const makingOfferRef = useRef(false);
@@ -109,28 +111,28 @@ export default function RoomPage() {
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
 
-  // ICE (STUN + TURN) configuration for NAT traversal
+  // ICE (STUN) configuration for NAT traversal
   const config = useMemo(() => {
-    return {
-      iceServers: [
-        {
-          urls: ['stun:fr-turn3.xirsys.com', 'stun:stun1.l.google.com:19302'],
-        },
-        {
-          username:
-            'mypv_nBgtsi595DUOKcQBvSThglQ0tIZXK1PTWosWAYSBZRv8fbVPJtCCMCEBWdIAAAAAGZ3Fz5zZW5ibw==',
-          credential: 'e38da9f4-30c4-11ef-b935-0242ac120004',
-          urls: [
-            'turn:fr-turn3.xirsys.com:80?transport=udp',
-            'turn:fr-turn3.xirsys.com:3478?transport=udp',
-            'turn:fr-turn3.xirsys.com:80?transport=tcp',
-            'turn:fr-turn3.xirsys.com:3478?transport=tcp',
-            'turns:fr-turn3.xirsys.com:443?transport=tcp',
-            'turns:fr-turn3.xirsys.com:5349?transport=tcp',
-          ],
-        },
-      ],
-    };
+    const iceServers = [
+      {
+        urls: [
+          'stun:stun.l.google.com:19302',
+          'stun:stun1.l.google.com:19302',
+          'stun:stun2.l.google.com:19302',
+          'stun:stun.cloudflare.com:3478',
+        ],
+      },
+    ];
+
+    if (import.meta.env.VITE_TURN_URL) {
+      iceServers.push({
+        urls: import.meta.env.VITE_TURN_URL,
+        username: import.meta.env.VITE_TURN_USERNAME || '',
+        credential: import.meta.env.VITE_TURN_CREDENTIAL || '',
+      });
+    }
+
+    return { iceServers };
   }, []);
 
   // Increment call timer while connected with a friend
@@ -171,18 +173,35 @@ export default function RoomPage() {
     }
   }, [id]);
 
-  // Route incoming remote tracks to either the Friend webcam or Screen Share player
-  const handleTrack = useCallback(({ streams: [stream] }) => {
+  // Route a remote stream to either the Friend webcam or Screen Share player
+  const attachRemoteStream = useCallback((stream) => {
     const content = id2ContentRef.current.get(stream.id);
 
     if (content === 'screen') {
-      if (screenVideoRef.current) screenVideoRef.current.srcObject = stream;
+      if (screenVideoRef.current) {
+        screenVideoRef.current.srcObject = stream;
+        screenVideoRef.current.play().catch(() => {});
+      }
       setHasRemoteScreen(true);
-    } else if (content === 'webcam') {
-      if (remoteVideoRef.current) remoteVideoRef.current.srcObject = stream;
+    } else {
+      // Default to Friend webcam if labeled 'webcam' or if id2Content arrives slightly later
+      if (remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = stream;
+        remoteVideoRef.current.play().catch(() => {});
+      }
       setFriendConnected(true);
     }
   }, []);
+
+  // Store incoming remote stream and attach it to the right video element
+  const handleTrack = useCallback(
+    ({ streams: [stream] }) => {
+      if (!stream) return;
+      remoteStreamsRef.current.set(stream.id, stream);
+      attachRemoteStream(stream);
+    },
+    [attachRemoteStream]
+  );
 
   // Forward discovered ICE candidates to the remote peer via the signaling server
   const handleICECandidate = useCallback(
@@ -258,6 +277,18 @@ export default function RoomPage() {
 
           await pcRef.current?.setRemoteDescription(description);
 
+          // Flush any ICE candidates that arrived before remoteDescription was set
+          if (pendingCandidatesRef.current.length > 0 && pcRef.current) {
+            for (const queued of pendingCandidatesRef.current) {
+              try {
+                await pcRef.current.addIceCandidate(queued);
+              } catch {
+                // Ignore stale candidates
+              }
+            }
+            pendingCandidatesRef.current = [];
+          }
+
           if (description.type === 'offer') {
             await pcRef.current?.setLocalDescription();
             socketRef.current?.emit(
@@ -267,6 +298,10 @@ export default function RoomPage() {
             );
           }
         } else if (candidate) {
+          if (!pcRef.current?.remoteDescription) {
+            pendingCandidatesRef.current.push(candidate);
+            return;
+          }
           try {
             await pcRef.current?.addIceCandidate(candidate);
           } catch (err) {
@@ -295,7 +330,9 @@ export default function RoomPage() {
     getUserMedia();
 
     const socket = io(SIGNALING_SERVER_URL);
-    socket.emit('room-join', id);
+    socket.on('connect', () => {
+      socket.emit('room-join', id);
+    });
 
     // First participant creates the room and waits for a friend
     socket.on('room-created', async () => {
@@ -312,8 +349,8 @@ export default function RoomPage() {
       await getUserMedia();
       addTracksToPC(pc);
 
-      socket.emit('ready', id);
       socket.emit('id2Content', Array.from(id2ContentRef.current), id);
+      socket.emit('ready', id);
       pcRef.current = pc;
     });
 
@@ -339,6 +376,10 @@ export default function RoomPage() {
       const map = new Map(data);
       map.forEach((value, key) => {
         id2ContentRef.current.set(key, value);
+        const existingStream = remoteStreamsRef.current.get(key);
+        if (existingStream) {
+          attachRemoteStream(existingStream);
+        }
       });
     });
 
@@ -392,7 +433,7 @@ export default function RoomPage() {
       socketRef.current = null;
       pcRef.current = null;
     };
-  }, [id, navigate, createPeer, getUserMedia, handlePeerMessage, addTracksToPC]);
+  }, [id, navigate, createPeer, getUserMedia, handlePeerMessage, addTracksToPC, attachRemoteStream]);
 
   const toggleMediaStream = useCallback((type, currentState) => {
     localStreamRef.current?.getTracks().forEach((track) => {
