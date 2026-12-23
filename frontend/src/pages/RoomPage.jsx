@@ -93,11 +93,10 @@ export default function RoomPage() {
   const pendingCandidatesRef = useRef([]);
   const remoteStreamsRef = useRef(new Map());
 
-  // Perfect Negotiation & deterministic initial-offer refs
+  // Perfect Negotiation state refs
   const makingOfferRef = useRef(false);
   const ignoreOfferRef = useRef(false);
   const politeRef = useRef(false);
-  const suppressNegotiationRef = useRef(false);
 
   // Media & call status state
   const [mic, setMic] = useState(true);
@@ -192,16 +191,17 @@ export default function RoomPage() {
     }, 2500);
   }, []);
 
-  // Create and send an SDP offer whenever WebRTC negotiation is needed
+  // Renegotiate automatically (e.g., when screen share tracks are added) after initial connection
   const handleNegotiationNeeded = useCallback(async () => {
-    if (suppressNegotiationRef.current) return;
+    if (!pcRef.current?.currentRemoteDescription) return;
     try {
       makingOfferRef.current = true;
-      await pcRef.current?.setLocalDescription();
+      const offer = await pcRef.current.createOffer();
+      await pcRef.current.setLocalDescription(offer);
 
       socketRef.current?.emit(
         'message',
-        { description: pcRef.current?.localDescription },
+        { description: pcRef.current.localDescription },
         id
       );
     } catch (err) {
@@ -330,7 +330,8 @@ export default function RoomPage() {
           }
 
           if (description.type === 'offer') {
-            await pcRef.current?.setLocalDescription();
+            const answer = await pcRef.current?.createAnswer();
+            await pcRef.current?.setLocalDescription(answer);
             socketRef.current?.emit(
               'message',
               { description: pcRef.current?.localDescription },
@@ -372,6 +373,7 @@ export default function RoomPage() {
   useEffect(() => {
     getUserMedia();
 
+    setConnectionState('waking');
     const socket = io(SIGNALING_SERVER_URL);
     socket.on('connect', () => {
       socket.emit('room-join', id);
@@ -384,20 +386,17 @@ export default function RoomPage() {
       await getUserMedia();
     });
 
-    // Second participant joins as the polite peer (waits for first peer's offer)
+    // Second participant joins as the polite peer and waits for the creator's offer
     socket.on('room-joined', async () => {
       politeRef.current = true;
       setConnectionState('connecting');
+      toast.info('Joined room! Connecting to friend...');
 
       const pc = createPeer();
       pcRef.current = pc;
 
       await getUserMedia();
-
-      // Suppress initial offer from joiner so only the room creator sends the initial offer
-      suppressNegotiationRef.current = true;
       addTracksToPC(pc);
-      suppressNegotiationRef.current = false;
 
       socket.emit('id2Content', Array.from(id2ContentRef.current), id);
       socket.emit('ready', id);
@@ -409,10 +408,11 @@ export default function RoomPage() {
       navigate('/');
     });
 
-    // First participant receives 'ready' and initiates the WebRTC offer
+    // First participant receives 'ready' and explicitly sends the initial WebRTC offer
     socket.on('ready', async () => {
       politeRef.current = false;
       setConnectionState('connecting');
+      toast.info('Friend joined! Connecting video...');
 
       const pc = createPeer();
       pcRef.current = pc;
@@ -421,6 +421,17 @@ export default function RoomPage() {
       addTracksToPC(pc);
 
       socket.emit('id2Content', Array.from(id2ContentRef.current), id);
+
+      try {
+        makingOfferRef.current = true;
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        socket.emit('message', { description: pc.localDescription }, id);
+      } catch (err) {
+        console.error('Initial offer error:', err);
+      } finally {
+        makingOfferRef.current = false;
+      }
     });
 
     // Sync stream ID -> content type ('webcam' | 'screen') from the remote peer
@@ -707,7 +718,9 @@ export default function RoomPage() {
                   ? 'Connected'
                   : connectionState === 'connecting'
                     ? 'Connecting...'
-                    : 'Waiting for friend...'}
+                    : connectionState === 'waking'
+                      ? 'Connecting to server...'
+                      : 'Waiting for friend...'}
               </span>
             </div>
 
