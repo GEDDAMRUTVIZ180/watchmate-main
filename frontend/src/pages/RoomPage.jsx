@@ -154,7 +154,7 @@ export default function RoomPage() {
       });
     }
 
-    return { iceServers };
+    return { iceServers, iceCandidatePoolSize: 10 };
   }, []);
 
   // Increment call timer while connected with a friend
@@ -213,13 +213,24 @@ export default function RoomPage() {
     if (content === 'screen') {
       if (screenVideoRef.current) {
         screenVideoRef.current.srcObject = stream;
-        screenVideoRef.current.play().catch(() => {});
+        screenVideoRef.current.play().catch(() => {
+          if (screenVideoRef.current) {
+            screenVideoRef.current.muted = true;
+            screenVideoRef.current.play().catch(() => {});
+          }
+        });
       }
       setHasRemoteScreen(true);
     } else {
       if (remoteVideoRef.current) {
         remoteVideoRef.current.srcObject = stream;
-        remoteVideoRef.current.play().catch(() => {});
+        remoteVideoRef.current.play().catch(() => {
+          if (remoteVideoRef.current) {
+            remoteVideoRef.current.muted = true;
+            remoteVideoRef.current.play().catch(() => {});
+            toast.info('Tap the video or unmute to hear your friend.');
+          }
+        });
       }
       setFriendConnected(true);
     }
@@ -256,6 +267,8 @@ export default function RoomPage() {
       setConnectionState(pc.connectionState);
       if (pc.connectionState === 'connected') {
         setFriendConnected(true);
+      } else if (pc.connectionState === 'failed') {
+        pc.restartIce();
       }
     };
 
